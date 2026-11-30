@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simple Calculator</title>
+<style>
+  :root {
+    --bg: #e8ecef;
+    --body: #1f2a33;
+    --screen: #14202a;
+    --screen-text: #f2f5f7;
+    --screen-sub: #8fa3b2;
+    --key: #f7f9fa;
+    --key-text: #1f2a33;
+    --op: #2f6f73;
+    --op-text: #ffffff;
+    --accent: #e0a526;
+    --accent-text: #1f2a33;
+    --util: #cfd8de;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10171d;
+      --body: #1b252d;
+      --key: #2a3741;
+      --key-text: #eef2f4;
+      --util: #3a4955;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    padding: 16px;
+  }
+  .calc {
+    width: 100%;
+    max-width: 340px;
+    background: var(--body);
+    border-radius: 22px;
+    padding: 18px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+  }
+  .screen {
+    background: var(--screen);
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    text-align: right;
+    min-height: 92px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
+  }
+  .history {
+    color: var(--screen-sub);
+    font-size: 15px;
+    min-height: 20px;
+    word-break: break-all;
+  }
+  .display {
+    color: var(--screen-text);
+    font-size: 40px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .display::-webkit-scrollbar { display: none; }
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  button {
+    font: inherit;
+    font-size: 20px;
+    font-weight: 600;
+    height: 58px;
+    border: 0;
+    border-radius: 14px;
+    cursor: pointer;
+    background: var(--key);
+    color: var(--key-text);
+    transition: transform 0.08s ease, filter 0.15s ease;
+  }
+  button:hover { filter: brightness(0.96); }
+  button:active { transform: scale(0.95); }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button.util { background: var(--util); }
+  button.op { background: var(--op); color: var(--op-text); }
+  button.equals { background: var(--accent); color: var(--accent-text); }
+  button.wide { grid-column: span 2; }
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<main class="calc" aria-label="Calculator">
+  <div class="screen">
+    <div class="history" id="history" aria-hidden="true"></div>
+    <div class="display" id="display" role="status" aria-live="polite">0</div>
+  </div>
+
+  <div class="keys">
+    <button class="util" data-action="clear">AC</button>
+    <button class="util" data-action="backspace" aria-label="Backspace">⌫</button>
+    <button class="util" data-action="percent">%</button>
+    <button class="op" data-action="operator" data-value="/">÷</button>
+
+    <button data-action="number" data-value="7">7</button>
+    <button data-action="number" data-value="8">8</button>
+    <button data-action="number" data-value="9">9</button>
+    <button class="op" data-action="operator" data-value="*">×</button>
+
+    <button data-action="number" data-value="4">4</button>
+    <button data-action="number" data-value="5">5</button>
+    <button data-action="number" data-value="6">6</button>
+    <button class="op" data-action="operator" data-value="-">−</button>
+
+    <button data-action="number" data-value="1">1</button>
+    <button data-action="number" data-value="2">2</button>
+    <button data-action="number" data-value="3">3</button>
+    <button class="op" data-action="operator" data-value="+">+</button>
+
+    <button data-action="number" data-value="0" class="wide">0</button>
+    <button data-action="decimal">.</button>
+    <button class="equals" data-action="equals">=</button>
+  </div>
+</main>
+
+<script>
+  // ---------- Variables (calculator ki state) ----------
+  let currentValue = "0";      // jo number abhi screen par type ho raha hai
+  let previousValue = null;    // pehla number (operator dabane ke baad save hota hai)
+  let operator = null;         // +, -, *, /
+  let overwrite = false;       // true ho to agla number purani value ko replace karega
+  let hasError = false;        // divide by zero jaise error ke liye
+
+  const displayEl = document.getElementById("display");
+  const historyEl = document.getElementById("history");
+
+  const symbols = { "+": "+", "-": "−", "*": "×", "/": "÷" };
+
+  // ---------- Helpers ----------
+  function formatNumber(str) {
+    if (hasError) return str;
+    const [intPart, decPart] = str.split(".");
+    const negative = intPart.startsWith("-");
+    const digits = negative ? intPart.slice(1) : intPart;
+    const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return (negative ? "-" : "") + grouped + (decPart !== undefined ? "." + decPart : "");
+  }
+
+  function updateScreen() {
+    displayEl.textContent = formatNumber(currentValue);
+    if (operator && previousValue !== null) {
+      historyEl.textContent = formatNumber(previousValue) + " " + symbols[operator];
+    } else {
+      historyEl.textContent = "";
+    }
+  }
+
+  function clean(num) {
+    // 0.1 + 0.2 = 0.30000000000000004 jaisi problem fix karta hai
+    return String(parseFloat(num.toPrecision(12)));
+  }
+
+  function calculate(a, b, op) {
+    const x = parseFloat(a);
+    const y = parseFloat(b);
+    switch (op) {
+      case "+": return x + y;
+      case "-": return x - y;
+      case "*": return x * y;
+      case "/": return y === 0 ? null : x / y;
+      default:  return y;
+    }
+  }
+
+  function showError(message) {
+    hasError = true;
+    currentValue = message;
+    previousValue = null;
+    operator = null;
+    overwrite = true;
+  }
+
+  // ---------- Actions ----------
+  function inputNumber(digit) {
+    if (hasError) clearAll();
+    if (overwrite || currentValue === "0") {
+      currentValue = digit;
+      overwrite = false;
+    } else if (currentValue.replace(/[-.]/g, "").length < 15) {
+      currentValue += digit;
+    }
+    updateScreen();
+  }
+
+  function inputDecimal() {
+    if (hasError) clearAll();
+    if (overwrite) {
+      currentValue = "0.";
+      overwrite = false;
+    } else if (!currentValue.includes(".")) {
+      currentValue += ".";
+    }
+    updateScreen();
+  }
+
+  function chooseOperator(op) {
+    if (hasError) return;
+    // agar pehle se operator chuna hai aur naya number type kiya hai, to pehle result nikalo
+    if (operator && !overwrite) {
+      const result = calculate(previousValue, currentValue, operator);
+      if (result === null) { showError("Cannot divide by 0"); updateScreen(); return; }
+      currentValue = clean(result);
+    }
+    previousValue = currentValue;
+    operator = op;
+    overwrite = true;
+    updateScreen();
+  }
+
+  function equals() {
+    if (hasError || operator === null || previousValue === null) return;
+    const result = calculate(previousValue, currentValue, operator);
+    if (result === null) { showError("Cannot divide by 0"); updateScreen(); return; }
+    historyEl.textContent =
+      formatNumber(previousValue) + " " + symbols[operator] + " " + formatNumber(currentValue) + " =";
+    currentValue = clean(result);
+    previousValue = null;
+    operator = null;
+    overwrite = true;
+    displayEl.textContent = formatNumber(currentValue);
+  }
+
+  function percent() {
+    if (hasError) return;
+    currentValue = clean(parseFloat(currentValue) / 100);
+    overwrite = true;
+    updateScreen();
+  }
+
+  function backspace() {
+    if (hasError) { clearAll(); return; }
+    if (overwrite) return;
+    currentValue = currentValue.length > 1 && !(currentValue.length === 2 && currentValue.startsWith("-"))
+      ? currentValue.slice(0, -1)
+      : "0";
+    updateScreen();
+  }
+
+  function clearAll() {
+    currentValue = "0";
+    previousValue = null;
+    operator = null;
+    overwrite = false;
+    hasError = false;
+    updateScreen();
+  }
+
+  // ---------- Button clicks ----------
+  document.querySelector(".keys").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const { action, value } = btn.dataset;
+    switch (action) {
+      case "number":    inputNumber(value); break;
+      case "decimal":   inputDecimal(); break;
+      case "operator":  chooseOperator(value); break;
+      case "equals":    equals(); break;
+      case "percent":   percent(); break;
+      case "backspace": backspace(); break;
+      case "clear":     clearAll(); break;
+    }
+  });
+
+  // ---------- Keyboard support ----------
+  document.addEventListener("keydown", (e) => {
+    if (e.key >= "0" && e.key <= "9") inputNumber(e.key);
+    else if (e.key === ".") inputDecimal();
+    else if (["+", "-", "*", "/"].includes(e.key)) { e.preventDefault(); chooseOperator(e.key); }
+    else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); equals(); }
+    else if (e.key === "%") percent();
+    else if (e.key === "Backspace") backspace();
+    else if (e.key === "Escape" || e.key === "Delete") clearAll();
+  });
+
+  updateScreen();
+</script>
+</body>
+</html>
